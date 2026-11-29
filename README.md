@@ -42,7 +42,7 @@ void main() {
 | Primitives | `integers()`, `doubles()`, `booleans()`, `bigIntegers()` |
 | Text | `text()`, `fromRegex()`, `emails()`, `urls()`, `domains()`, `uuids()` |
 | Collections | `lists()`, `sets()`, `maps()` |
-| Combinators | `oneOf()`, `nullable()`, `sampled()`, `frequency()`, `tuples2/3/4()` |
+| Combinators | `oneOf()`, `nullable()`, `sampled()`, `frequency()`, `tuples2/3/4()`, `recursive()`, `deferred()` |
 | Temporal | `dates()`, `times()`, `dateTimes()`, `durations()` |
 | Network | `ipv4Addresses()`, `ipv6Addresses()` |
 | Bytes | `bytes()` |
@@ -79,6 +79,27 @@ final numberGen = oneOfWeighted([
   (7, integers(min: 0, max: 100)),
   (3, integers(min: 1000, max: 10000)),
 ]);
+```
+
+### Recursive Data
+
+Generate trees, ASTs, or JSON documents with engine-controlled depth and leaf budgets using `recursive()`, or express mutually recursive grammars lazily with `deferred()`:
+
+```dart
+final jsonGen = recursive<Object?>(
+  oneOf<Object?>([
+    sampled<Object?>([null]),
+    booleans(),
+    integers(),
+    text(maxSize: 10),
+  ]),
+  (children) => oneOf<Object?>([
+    lists(children, maxSize: 4),
+    maps(text(maxSize: 5), children, maxSize: 4),
+  ]),
+  maxDepth: 6,
+  maxLeaves: 50,
+);
 ```
 
 ## Preconditions and Filtering
@@ -333,7 +354,7 @@ For Flutter apps, use [`hegeltest_flutter`](https://pub.dev/packages/hegeltest_f
 
 ```yaml
 dev_dependencies:
-  hegeltest_flutter: ^0.10.0
+  hegeltest_flutter: ^0.11.0
 ```
 
 ```dart

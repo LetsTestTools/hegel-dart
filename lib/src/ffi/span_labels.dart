@@ -163,6 +163,8 @@ final class SpanLabels {
   static final int filter = fromName('hegeltest.filter');
   static final int flatMap = fromName('hegeltest.flat_map');
   static final int composite = fromName('hegeltest.composite');
+  static final int recursive = fromName('hegeltest.recursive');
+  static final int deferred = fromName('hegeltest.deferred');
 
   static final int integer = fromName('hegeltest.integer');
   static final int double_ = fromName('hegeltest.double');
