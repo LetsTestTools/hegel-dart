@@ -429,5 +429,57 @@ void main() {
         expect(res.status, equals(RunStatus.passed));
       },
     );
+
+    test(
+      'recursive and deferred produce stable, distinct span labels and share subtree labels',
+      () async {
+        Generator<Object>? capturedChildren;
+        final intTree = recursive<Object>(integers(), (children) {
+          capturedChildren = children;
+          return lists(children, maxSize: 3);
+        });
+        final intTreeBounded = recursive<Object>(
+          integers(min: 0, max: 5),
+          (children) => lists(children, maxSize: 2),
+        );
+        final textTree = recursive<Object>(
+          text(),
+          (children) => lists(children, maxSize: 3),
+        );
+
+        expect(intTree.spanLabel, equals(intTreeBounded.spanLabel));
+        expect(intTree.spanLabel, isNot(equals(textTree.spanLabel)));
+
+        final runRes = await runHegelTest(
+          (tc) {
+            tc.draw(intTree);
+          },
+          seed: 42,
+          testCases: 50,
+          database: false,
+        );
+        expect(runRes.status, equals(RunStatus.passed));
+        expect(capturedChildren, isNotNull);
+        expect(capturedChildren!.spanLabel, equals(intTree.spanLabel));
+
+        final deferredInt = deferred<int>(() => integers());
+        expect(deferredInt.spanLabel, equals(integers().spanLabel));
+
+        late final Generator<Object> cyclicDeferred;
+        cyclicDeferred = deferred<Object>(
+          () => oneOf<Object>([
+            integers(min: 0, max: 10),
+            tuples2(cyclicDeferred, cyclicDeferred),
+          ]),
+        );
+        final cyclicLabel = cyclicDeferred.spanLabel;
+        expect(cyclicDeferred.spanLabel, equals(cyclicLabel));
+        expect(cyclicLabel, isNot(equals(SpanLabels.deferred)));
+
+        late final Generator<int> selfCycle;
+        selfCycle = deferred<int>(() => selfCycle);
+        expect(selfCycle.spanLabel, equals(SpanLabels.deferred));
+      },
+    );
   });
 }

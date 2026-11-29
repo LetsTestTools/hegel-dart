@@ -214,6 +214,53 @@ class TestCase {
     _drawLog.clear();
     _notes.clear();
     _stagedObservations.clear();
+    _spanDepth = 0;
+  }
+
+  /// Snapshot current draw log, note, staged observation, and coverage target
+  /// state so a speculative draw attempt (such as a retried `recursive()`
+  /// attempt) can roll back any Dart-side state recorded before unwinding.
+  @internal
+  Object saveLogCheckpoint() {
+    final obsLengths = _stagedObservations.isEmpty
+        ? null
+        : {for (final e in _stagedObservations.entries) e.key: e.value.length};
+    final coverageTargets = _coverageTargets.isEmpty
+        ? null
+        : Map<String, double>.of(_coverageTargets);
+    return (_drawLog.length, _notes.length, obsLengths, coverageTargets);
+  }
+
+  /// Restore draw log, note, staged observation, and coverage target state
+  /// saved by [saveLogCheckpoint].
+  @internal
+  void restoreLogCheckpoint(Object checkpoint) {
+    final (drawLogLen, notesLen, obsLengths, coverageTargets) =
+        checkpoint as (int, int, Map<String, int>?, Map<String, double>?);
+    if (_drawLog.length > drawLogLen) {
+      _drawLog.length = drawLogLen;
+    }
+    if (_notes.length > notesLen) {
+      _notes.length = notesLen;
+    }
+    if (obsLengths == null) {
+      _stagedObservations.clear();
+    } else {
+      _stagedObservations.removeWhere((k, _) => !obsLengths.containsKey(k));
+      for (final e in obsLengths.entries) {
+        final list = _stagedObservations[e.key];
+        if (list != null && list.length > e.value) {
+          list.length = e.value;
+        }
+      }
+    }
+    if (coverageTargets == null) {
+      _coverageTargets.clear();
+    } else {
+      _coverageTargets
+        ..clear()
+        ..addAll(coverageTargets);
+    }
   }
 
   static String _formatValue(Object? value) {
@@ -399,14 +446,44 @@ class TestCase {
     _bufferCache.clear();
   }
 
+  /// Matches `libhegel`'s `MAX_DEPTH` span nesting cap so endless recursive
+  /// generators (e.g. an unguarded `deferred()`) reject the test case cleanly
+  /// instead of overflowing the Dart call stack.
+  static const int _maxSpanDepth = 1000;
+
+  int _spanDepth = 0;
+
+  /// Number of currently open spans tracked on this test case.
+  @internal
+  int get openSpanDepth => _spanDepth;
+
+  /// Reset tracked open span depth after the native engine closes spans
+  /// above [depth] (for example, during a discarded `recursive()` attempt).
+  @internal
+  void resetOpenSpansTo(int depth) {
+    if (_spanDepth > depth) {
+      _spanDepth = depth;
+    }
+  }
+
   /// Open a labeled span around a group of draws.
   @internal
   void startSpan(int label) {
     _checkNotDisposed();
+    if (_spanDepth >= _maxSpanDepth) {
+      throw const HegelAssumptionViolated();
+    }
     final result = hegel_start_span(_ctx, _handle, label);
+    if (result == hegel_result_t.HEGEL_E_STOP_TEST) {
+      throw const HegelStopTest();
+    }
+    if (result == hegel_result_t.HEGEL_E_ASSUME) {
+      throw const HegelAssumptionViolated();
+    }
     if (result.value != hegel_result_t.HEGEL_OK.value) {
       throw StateError('Failed to start span: ${result.value}');
     }
+    _spanDepth++;
   }
 
   /// Close the most-recently opened span.
@@ -416,6 +493,9 @@ class TestCase {
     final result = hegel_stop_span(_ctx, _handle, discard);
     if (result.value != hegel_result_t.HEGEL_OK.value) {
       throw StateError('Failed to stop span: ${result.value}');
+    }
+    if (_spanDepth > 0) {
+      _spanDepth--;
     }
   }
 
@@ -431,6 +511,9 @@ class TestCase {
       try {
         stopSpan(discard: discard);
       } on StateError {
+        if (_spanDepth > 0) {
+          _spanDepth--;
+        }
         // Engine in terminal state — swallow to avoid masking.
       }
     } else {

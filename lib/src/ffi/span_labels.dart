@@ -11,6 +11,7 @@ final class SpanLabels {
   SpanLabels._();
 
   static const int _maxCacheSize = 4096;
+  static const int _maxResolveDepth = 512;
 
   static final Map<String, int> _nameCache = {};
   static final Map<(int, int), int> _combine2Cache = {};
@@ -19,18 +20,20 @@ final class SpanLabels {
   static final Set<Object> _resolving = Set<Object>.identity();
   static bool _sawCycleInTraversal = false;
 
-  /// Computes a span label for [node] while breaking cyclic generator graphs.
+  /// Computes a span label for [node] while breaking cyclic or unbounded
+  /// generator graphs.
   ///
-  /// Returns `(label, shouldCache)`: if [node] is already being resolved,
-  /// returns `(cycle, false)` instead of re-entering. Otherwise runs [compute];
+  /// Returns `(label, shouldCache)`: if [node] is already being resolved or
+  /// the traversal exceeds [_maxResolveDepth], returns `(cycle, false)`
+  /// instead of recursing indefinitely. Otherwise runs [compute];
   /// `shouldCache` is `true` for acyclic traversals and for the root of a
-  /// cyclic traversal (so intermediate nodes are not polluted by a parent's
-  /// cycle break).
+  /// cyclic/bounded traversal (so intermediate nodes are not polluted by a
+  /// parent's cycle break).
   static (int label, bool shouldCache) resolveGuard(
     Object node,
     int Function() compute,
   ) {
-    if (!_resolving.add(node)) {
+    if (_resolving.length >= _maxResolveDepth || !_resolving.add(node)) {
       _sawCycleInTraversal = true;
       return (cycle, false);
     }
@@ -163,6 +166,8 @@ final class SpanLabels {
   static final int filter = fromName('hegeltest.filter');
   static final int flatMap = fromName('hegeltest.flat_map');
   static final int composite = fromName('hegeltest.composite');
+  static final int recursive = fromName('hegeltest.recursive');
+  static final int deferred = fromName('hegeltest.deferred');
 
   static final int integer = fromName('hegeltest.integer');
   static final int double_ = fromName('hegeltest.double');
