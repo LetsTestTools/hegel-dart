@@ -1,3 +1,9 @@
+## 0.12.0
+
+- **New**: Added engine-guided `recursive<T>(base, extend, {int maxDepth = 32, int maxLeaves = 100})` generator backed by `libhegel`'s native recursion C ABI (`hegel_new_recursion`, `hegel_recursion_branch`, `hegel_recursion_leaf`, `hegel_recursion_retry`, `hegel_recursion_finish`, `hegel_recursion_free`) for generating and shrinking trees, ASTs, and JSON-like structures toward a single leaf.
+- **New**: Added `deferred<T>(definition)` lazy generator combinator for self-referential and mutually recursive generator definitions, with cycle detection, bounded fresh-instance chain/label traversal, and span-depth protection (`MAX_DEPTH = 1000`) against stack overflow on unguarded recursion.
+- **Safety & Shrinking**: Roll back Dart-side `TestCase` draw logs, notes, staged observations, and coverage targets across discarded `recursive()` retry attempts, share compound span labels across subtrees, and guard subtree generators against reuse outside their `extend()` branch.
+
 ## 0.11.0
 
 - **Engine Upgrade**: Upgraded bundled native library to upstream `hegeldev/hegel` `libhegel 0.53.2` (`macos_arm64`, `linux_x64`, `linux_arm64`, `windows_x64`, `windows_arm64`), reducing test-function calls during mutation shrinking by abandoning candidates after five consecutive exhausted continuations.
