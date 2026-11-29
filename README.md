@@ -14,7 +14,7 @@ Add `hegeltest` to your `pubspec.yaml` under `dev_dependencies`:
 
 ```yaml
 dev_dependencies:
-  hegeltest: ^0.10.0
+  hegeltest: ^0.11.0
   test: ^1.25.0
 ```
 
@@ -393,7 +393,7 @@ hooks:
 
 | Branch | Dart SDK | Status |
 |---|---|---|
-| `hegeltest ^0.10.0` | `>=3.10.0` | **Active** — all new features |
+| `hegeltest ^0.11.0` | `>=3.10.0` | **Active** — all new features |
 | `hegeltest ^0.4.0` | `>=3.4.0` | **Maintenance** — security fixes only |
 
 ## CI/CD Notes

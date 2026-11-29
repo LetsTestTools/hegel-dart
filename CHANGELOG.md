@@ -1,3 +1,9 @@
+## 0.11.0
+
+- **Engine Upgrade**: Upgraded bundled native library to upstream `hegeldev/hegel` `libhegel 0.53.2` (`macos_arm64`, `linux_x64`, `linux_arm64`, `windows_x64`, `windows_arm64`), reducing test-function calls during mutation shrinking by abandoning candidates after five consecutive exhausted continuations.
+- **Shrinking**: Derive compound span labels via `hegel_label_combine` across nested collections (`lists`, `sets`, `maps`), combinators (`oneOf`, `frequency`, `nullable`, `tuples2/3/4`), and `map`/`where`/`flatMap`/`Generator.composite` generators for improved shrink structure on composed and heterogeneous generators.
+- **Fix**: Snapshot caller-supplied input lists in `sampled`, `sampledWeighted`, `oneOf`, and `frequency` to prevent external mutation after generator construction, and guard cyclic self-referential generators during compound span-label derivation.
+
 ## 0.10.1
 
 - **Dependencies**: Widen `code_assets` constraint to `>=1.2.0 <3.0.0` to support `code_assets` `2.x` (`2.2.0`).
