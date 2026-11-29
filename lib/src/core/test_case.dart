@@ -217,23 +217,26 @@ class TestCase {
     _spanDepth = 0;
   }
 
-  /// Snapshot current draw log, note, and staged observation lengths so a
-  /// speculative draw attempt (such as a retried `recursive()` attempt) can
-  /// roll back any Dart-side logs recorded before unwinding.
+  /// Snapshot current draw log, note, staged observation, and coverage target
+  /// state so a speculative draw attempt (such as a retried `recursive()`
+  /// attempt) can roll back any Dart-side state recorded before unwinding.
   @internal
   Object saveLogCheckpoint() {
     final obsLengths = _stagedObservations.isEmpty
         ? null
         : {for (final e in _stagedObservations.entries) e.key: e.value.length};
-    return (_drawLog.length, _notes.length, obsLengths);
+    final coverageTargets = _coverageTargets.isEmpty
+        ? null
+        : Map<String, double>.of(_coverageTargets);
+    return (_drawLog.length, _notes.length, obsLengths, coverageTargets);
   }
 
-  /// Restore draw log, note, and staged observation lengths saved by
-  /// [saveLogCheckpoint].
+  /// Restore draw log, note, staged observation, and coverage target state
+  /// saved by [saveLogCheckpoint].
   @internal
   void restoreLogCheckpoint(Object checkpoint) {
-    final (drawLogLen, notesLen, obsLengths) =
-        checkpoint as (int, int, Map<String, int>?);
+    final (drawLogLen, notesLen, obsLengths, coverageTargets) =
+        checkpoint as (int, int, Map<String, int>?, Map<String, double>?);
     if (_drawLog.length > drawLogLen) {
       _drawLog.length = drawLogLen;
     }
@@ -250,6 +253,13 @@ class TestCase {
           list.length = e.value;
         }
       }
+    }
+    if (coverageTargets == null) {
+      _coverageTargets.clear();
+    } else {
+      _coverageTargets
+        ..clear()
+        ..addAll(coverageTargets);
     }
   }
 

@@ -38,8 +38,9 @@ class _SubtreeGenerator<T> extends Generator<T> {
   final RecursiveGenerator<T> _owner;
   final ffi.Pointer<hegel_recursion_t> _recursion;
   final int _depth;
+  bool _active = true;
 
-  const _SubtreeGenerator(this._owner, this._recursion, {required int depth})
+  _SubtreeGenerator(this._owner, this._recursion, {required int depth})
     : _depth = depth;
 
   @override
@@ -50,6 +51,12 @@ class _SubtreeGenerator<T> extends Generator<T> {
 
   @override
   T generate(TestCase tc) {
+    if (!_active) {
+      throw StateError(
+        'Recursive subtree generator used outside its extend() branch. '
+        'Do not capture and reuse the children generator after extend() returns.',
+      );
+    }
     tc.startSpan(spanLabel);
     var success = false;
     var spanClosedByEngine = false;
@@ -89,7 +96,11 @@ class _SubtreeGenerator<T> extends Generator<T> {
           _recursion,
           depth: _depth + 1,
         );
-        value = _owner._extend(child).generate(tc);
+        try {
+          value = _owner._extend(child).generate(tc);
+        } finally {
+          child._active = false;
+        }
       } else {
         final leafRes = hegel_recursion_leaf(ctx, handle, _recursion);
         if (leafRes == hegel_result_t.HEGEL_E_RETRY) {
@@ -290,6 +301,8 @@ Generator<T> recursive<T>(
 /// Lazily evaluated generator supporting self-referential and mutually
 /// recursive definitions.
 class DeferredGenerator<T> extends Generator<T> {
+  static const int _maxChainLength = 1000;
+
   final Generator<T> Function() _definition;
   Generator<T>? _resolved;
   int? _cachedSpanLabel;
@@ -317,6 +330,11 @@ class DeferredGenerator<T> extends Generator<T> {
         }
         if (generator._isResolving || !seen.add(generator)) {
           throw StateError('Cannot define a deferred generator as itself.');
+        }
+        if (chain.length >= _maxChainLength) {
+          throw StateError(
+            'Deferred generator chain exceeded $_maxChainLength links.',
+          );
         }
         chain.add(generator);
         generator._isResolving = true;
@@ -369,11 +387,14 @@ class DeferredGenerator<T> extends Generator<T> {
 /// Returns a generator whose [definition] is evaluated lazily on first use,
 /// enabling self-referential and mutually recursive generator graphs.
 ///
-/// [definition] is called once on the first draw (or first span-label lookup)
-/// and its result is cached. A definition that resolves directly back to
-/// itself throws a [StateError] when drawn from. An unguarded definition that
-/// recurses unconditionally is cut off by the maximum span-depth limit and
-/// rejects the test case.
+/// The first successful resolution of [definition] (triggered by a draw or
+/// span-label lookup) is cached. If [definition] throws during a span-label
+/// lookup, `spanLabel` returns the fallback `deferred` label without caching a
+/// target so a subsequent draw or lookup can retry. A definition that resolves
+/// directly back to itself or exceeds the maximum deferred chain length throws
+/// a [StateError] when drawn from. An unguarded definition that recurses
+/// unconditionally is cut off by the maximum span-depth limit and rejects the
+/// test case.
 ///
 /// For single-type recursive data with engine-controlled sizing and shrinking,
 /// prefer [recursive].

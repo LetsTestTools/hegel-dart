@@ -361,10 +361,11 @@ void main() {
     );
 
     test(
-      'rolls back composite notes and observations on discarded retry attempts',
+      'rolls back composite notes, observations, and coverage targets on discarded retry attempts',
       () async {
         var totalBranchAttempts = 0;
         var acceptedBranchCount = 0;
+        var retriedSuccessfulDraws = 0;
 
         final gen = recursive<Object>(
           integers(min: 0, max: 5),
@@ -389,8 +390,13 @@ void main() {
 
         final res = await runHegelTest(
           (tc) {
+            final attemptsBefore = totalBranchAttempts;
             final tree = tc.draw(gen);
+            final drawAttempts = totalBranchAttempts - attemptsBefore;
             final branches = countBranches(tree);
+            if (drawAttempts > branches) {
+              retriedSuccessfulDraws++;
+            }
             acceptedBranchCount += branches;
             // Only notes from the accepted attempt should remain on tc.
             expect(tc.notes.length, equals(branches));
@@ -401,13 +407,106 @@ void main() {
         );
 
         expect(res.status, equals(RunStatus.passed));
-        // Confirm retries actually occurred during generation.
-        expect(totalBranchAttempts, greaterThan(acceptedBranchCount));
+        // Confirm at least one successful draw retried internally before succeeding.
+        expect(retriedSuccessfulDraws, greaterThan(0));
         // Confirm rolled-back observations didn't inflate total statistics.
         expect(
           res.statistics['rec_branch']?['branch'] ?? 0,
           equals(acceptedBranchCount),
         );
+      },
+    );
+
+    test(
+      'rolls back coverage targets added only during discarded recursive retries while keeping prior targets',
+      () async {
+        var attemptIndex = 0;
+        var retriedSuccesses = 0;
+
+        final gen = recursive<Object>(
+          integers(min: 0, max: 5),
+          (children) => Generator.composite<Object>((tc) {
+            attemptIndex++;
+            // Register a 100%-required failing target BEFORE drawing children
+            // that exceed maxLeaves: 2; retry rollback must remove it so it
+            // does not fail the run when the retry settles on a leaf.
+            tc.cover(100.0, false, 'discarded_only_target');
+            final a = tc.draw(children);
+            final b = tc.draw(children);
+            final c = tc.draw(children);
+            return <Object>[a, b, c];
+          }),
+          maxDepth: 5,
+          maxLeaves: 2,
+        );
+
+        final res = await runHegelTest(
+          (tc) {
+            tc.cover(100.0, true, 'prior_target');
+            final before = attemptIndex;
+            final tree = tc.draw(gen);
+            // With maxLeaves: 2 and ternary branches (3 children), any branch
+            // attempt always exceeds maxLeaves and must retry until a leaf.
+            expect(tree, isA<int>());
+            if (attemptIndex > before) {
+              retriedSuccesses++;
+            }
+            expect(tc.coverageTargets.containsKey('prior_target'), isTrue);
+            expect(
+              tc.coverageTargets.containsKey('discarded_only_target'),
+              isFalse,
+            );
+          },
+          seed: 42,
+          testCases: 80,
+          database: false,
+        );
+
+        expect(res.status, equals(RunStatus.passed));
+        expect(retriedSuccesses, greaterThan(0));
+      },
+    );
+
+    test(
+      'rejects drawing a captured subtree generator after its extend() branch ends',
+      () async {
+        Generator<Object>? escapedChild;
+        final gen = recursive<Object>(
+          integers(min: 0, max: 5),
+          (children) {
+            escapedChild ??= children;
+            return lists(children, minSize: 1, maxSize: 2);
+          },
+          maxDepth: 3,
+          maxLeaves: 8,
+        );
+
+        var testedEscaped = false;
+        final res = await runHegelTest(
+          (tc) {
+            tc.draw(gen);
+            final captured = escapedChild;
+            if (captured != null) {
+              expect(
+                () => tc.draw(captured),
+                throwsA(
+                  isA<StateError>().having(
+                    (e) => e.message,
+                    'message',
+                    contains('outside its extend() branch'),
+                  ),
+                ),
+              );
+              testedEscaped = true;
+            }
+          },
+          seed: 42,
+          testCases: 50,
+          database: false,
+        );
+
+        expect(res.status, equals(RunStatus.passed));
+        expect(testedEscaped, isTrue);
       },
     );
 
@@ -684,29 +783,92 @@ void main() {
         endlessTuple = deferred<Object>(
           () => tuples2(endlessTuple, integers()),
         );
+        var tupleAssumes = 0;
         final resTuple = await runHegelTest(
           (tc) {
-            tc.draw(endlessTuple);
+            try {
+              tc.draw(endlessTuple);
+              fail('expected HegelAssumptionViolated');
+            } on HegelAssumptionViolated {
+              tupleAssumes++;
+              rethrow;
+            }
           },
           seed: 42,
           testCases: 10,
           database: false,
         );
+        expect(tupleAssumes, greaterThan(0));
         expect(resTuple.status, equals(RunStatus.error));
 
         late final Generator<Object> endlessMap;
         endlessMap = deferred<Object>(
           () => endlessMap.map<Object>((v) => <Object>[v]),
         );
+        var mapAssumes = 0;
         final resMap = await runHegelTest(
           (tc) {
-            tc.draw(endlessMap);
+            try {
+              tc.draw(endlessMap);
+              fail('expected HegelAssumptionViolated');
+            } on HegelAssumptionViolated {
+              mapAssumes++;
+              rethrow;
+            }
           },
           seed: 42,
           testCases: 10,
           database: false,
         );
+        expect(mapAssumes, greaterThan(0));
         expect(resMap.status, equals(RunStatus.error));
+      },
+    );
+
+    test(
+      'bounds fresh-instance deferred chains and fresh-node spanLabel traversal',
+      () async {
+        Generator<int> freshChain() => deferred<int>(freshChain);
+        final chainGen = freshChain();
+        expect(chainGen.spanLabel, equals(SpanLabels.deferred));
+
+        final resChain = await runHegelTest(
+          (tc) {
+            tc.draw(chainGen);
+          },
+          seed: 42,
+          testCases: 1,
+          database: false,
+        );
+        expect(resChain.status, equals(RunStatus.failed));
+        expect(
+          resChain.failures.first.message,
+          contains('Deferred generator chain exceeded'),
+        );
+
+        Generator<int> freshMapped() =>
+            deferred<int>(() => freshMapped().map((v) => v));
+        final mappedGen = freshMapped();
+        // spanLabel must terminate cleanly without overflowing the stack.
+        expect(() => mappedGen.spanLabel, returnsNormally);
+
+        var mappedAssumes = 0;
+        final resMapped = await runHegelTest(
+          (tc) {
+            try {
+              tc.draw(mappedGen);
+              fail('expected HegelAssumptionViolated');
+            } on HegelAssumptionViolated {
+              mappedAssumes++;
+              rethrow;
+            }
+          },
+          seed: 42,
+          testCases: 10,
+          database: false,
+        );
+        expect(mappedAssumes, greaterThan(0));
+        expect(resMapped.status, equals(RunStatus.error));
       },
     );
   });
